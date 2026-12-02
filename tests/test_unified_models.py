@@ -60,14 +60,24 @@ def test_missing_finetuned_checkpoints_fail_gracefully(model_name):
 
 
 def test_imagenet_pretrained_not_claimed_as_trained_classifier():
-    """Verify that generic ImageNet pretrained weights are NEVER claimed as trained pharmaceutical classifiers."""
+    """Generic backbone weights must never be presented as a fine-tuned pharma classifier."""
     status = get_model_status("mobilenet_v3_large")
-    # Backbone weights exist, but fine-tuned weights do not
-    assert status["pretrained_available"] is True
-    assert status["finetuned_available"] is False
-    assert status["status"] == "Architecture available, but fine-tuned pharmaceutical checkpoint unavailable"
+    pretrained_path = CHECKPOINT_REGISTRY["mobilenet_v3_large"].get("pretrained")
+    pretrained_file_exists = bool(pretrained_path and Path(pretrained_path).is_file())
 
-    # Attempting to load as pharmaceutical classifier must raise CheckpointUnavailableError
+    # Availability is environment-dependent because external pretrained weights
+    # are not committed to Git. The runtime status must match the actual file.
+    assert status["pretrained_available"] is pretrained_file_exists
+    assert status["finetuned_available"] is False
+    expected_status = (
+        "Architecture available, but fine-tuned pharmaceutical checkpoint unavailable"
+        if pretrained_file_exists
+        else "Architecture supported, but neither fine-tuned checkpoint nor pretrained weights are available"
+    )
+    assert status["status"] == expected_status
+
+    # Generic ImageNet weights, when present, must not be loaded as the
+    # pharmaceutical classifier without a verified fine-tuned checkpoint.
     with pytest.raises(CheckpointUnavailableError) as exc_info:
         load_classifier("mobilenet_v3_large")
 
@@ -96,4 +106,3 @@ def test_normalize_model_name():
     assert normalize_model_name("EfficientNet-B0") == "efficientnet_b0"
     assert normalize_model_name("Baseline CNN") == "baseline_cnn"
     assert normalize_model_name("GoldFormer") == "goldformer"
-
